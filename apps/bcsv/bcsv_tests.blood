@@ -3487,3 +3487,24 @@ test "filter preserves exact unsigned 64-bit integer ordering" {
     assert cmp_num(.Uint { v: std.u64.MAX }, .Float { v: std.f64.INFINITY }) == -1
     assert cmp_num(.Uint { v: 0 }, .Float { v: std.f64.NEG_INFINITY }) == 1
 }
+
+test "a cell padded with ASCII whitespace reads as a number, an interior space does not" {
+    match num_of_str(" 12") {
+        .Some(.Int { v }) => assert v == 12i64,
+        .Some(_) => assert false,
+        .None => assert false,
+    }
+    match num_of_str("\t-3.5 ") {
+        .Some(.Float { v }) => assert v == -3.5,
+        .Some(_) => assert false,
+        .None => assert false,
+    }
+    match num_of_str("1 2") {
+        .Some(_) => assert false,
+        .None => assert true,
+    }
+    match num_of_str("  ") {
+        .Some(_) => assert false,
+        .None => assert true,
+    }
+}
