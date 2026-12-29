@@ -38,6 +38,34 @@ priv fn parse_i64_range(data: [u8], start: u64, end: u64) -> Option<i64>
     Option.Some(v)
 }
 
+/// `data[start..end)` as an integer or `f64` with ASCII whitespace trimmed from both ends, the way
+/// `awk` and `strtod` read a padded cell. The fast parsers reject padding, so a padded span takes
+/// this cold path; an interior space stays rejected.
+@cold
+priv fn parse_num_trimmed(data: [u8], start: u64, end: u64) -> Option<NumVal>
+    requires start <= end && end <= data.len
+{
+    let s: u64 = start
+    let e: u64 = end
+    while s < e && data[s] <= 32u8 { s += 1u64 }
+    while e > s && data[e - 1u64] <= 32u8 { e -= 1u64 }
+    if s >= e { return .None }
+    parse_num_range(data, s, e)
+}
+
+/// `parse_f64_fast` for a span padded with ASCII whitespace, matching `parse_num_trimmed`.
+@cold
+priv fn parse_f64_trimmed(data: [u8], start: u64, end: u64) -> f64
+    requires start <= end && end <= data.len
+{
+    let s: u64 = start
+    let e: u64 = end
+    while s < e && data[s] <= 32u8 { s += 1u64 }
+    while e > s && data[e - 1u64] <= 32u8 { e -= 1u64 }
+    if s >= e { return std.f64.NAN }
+    parse_f64_fast(data, s, e)
+}
+
 /// Exact 64-bit integer (signed or unsigned) or finite IEEE 754 `f64` for numeric `filter`
 /// `>`/`<`/`>=`/`<=`.
 @derive(Copy)
@@ -57,6 +85,9 @@ priv fn parse_num_range(data: [u8], start: u64, end: u64) -> Option<NumVal>
     requires start <= end && end <= data.len
 {
     if start >= end { return .None }
+    if data[start] <= 32u8 || data[end - 1u64] <= 32u8 {
+        return parse_num_trimmed(data, start, end)
+    }
     let b0: u8 = data[start]
     let neg: bool = b0 == 45u8
     let i: u64 = if neg || b0 == 43u8 { start + 1u64 } else { start }
@@ -162,6 +193,9 @@ priv fn parse_f64_slow(data: [u8], start: u64, end: u64) -> f64 {
 @overflow(wrap)
 priv fn parse_f64_fast(data: [u8], start: u64, end: u64) -> f64 {
     if start >= end { return std.f64.NAN }
+    if data[start] <= 32u8 || data[end - 1u64] <= 32u8 {
+        return parse_f64_trimmed(data, start, end)
+    }
     let b0: u8 = data[start]
     let neg: bool = b0 == 45u8
     let i: u64 = if neg || b0 == 43u8 { start + 1u64 } else { start }
